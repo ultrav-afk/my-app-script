@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="myAppScript">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<meta name="theme-color" content="#10151f">
+<link rel="manifest" href="manifest.json">
+<title>myAppScript</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef1f6}
+@media(prefers-color-scheme:dark){:root{--bg:#10151f}}
+html,body{background:var(--bg)}
+html,body{margin:0;height:100%;font:16px system-ui,sans-serif}
+body{box-sizing:border-box;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+iframe{border:0;width:100%;height:100%;display:block}
+[hidden]{display:none!important}
+#setup{padding:24px}
+#swap{position:fixed;left:6px;bottom:calc(env(safe-area-inset-bottom) + 6px);width:32px;height:32px;margin:0;padding:0;border-radius:50%;opacity:.45}hr{margin:20px 0;border:0;border-top:1px solid #8886}
+select,input,button{font:inherit;padding:10px;width:100%;box-sizing:border-box;margin-top:8px}
+/* the outer page stays put; only the app inside scrolls */
+html,body{overflow:hidden;overscroll-behavior:none}
+body{position:fixed;inset:0}
+#setup{box-sizing:border-box;height:100%;overflow:auto}
+</style></head><body>
+<div id="setup" hidden>
+<div id="saved">Saved apps<select id="list" aria-label="Saved apps"></select>
+<button id="openSaved">Open</button><button id="remove">Remove from list</button><hr></div>
+Add an app
+<input id="name" placeholder="Name, e.g. MyFinance" aria-label="App name">
+<input id="url" type="url" placeholder="Web app URL ending in /exec" aria-label="Web app URL">
+<button id="go">Save and open</button></div>
+<button id="swap" aria-label="Change web app" hidden>⇄</button>
+<iframe id="app" title="myAppScript" hidden></iframe>
+<script>
+const $ = id => document.getElementById(id);
+const valid = u => /^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/.test(u);
+function open_(u){ url = u; $('app').src = u; $('app').hidden = $('swap').hidden = false; $('setup').hidden = true; }
+// keep the passcode here: storage inside the Google iframe does not reliably last on iPhone
+addEventListener('message', e => {
+  if (!/^https:\/\/[\w-]+\.googleusercontent\.com$/.test(e.origin) || !e.data) return;
+  try {
+    if (e.data.mf === 'hello') e.source.postMessage({mf:'key', key: localStorage.getItem('key:' + url) || '', swap: true}, e.origin);
+    if (e.data.mf === 'theme' && /^rgb\([\d, ]+\)$/.test(e.data.bg)) {
+      document.documentElement.style.background = document.body.style.background = e.data.bg;
+      document.querySelector('meta[name=theme-color]').content = e.data.bg;
+    }
+    if (e.data.mf === 'own') $('swap').hidden = true; // the app has its own button
+    if (e.data.mf === 'swap') $('swap').click();
+    if (e.data.mf === 'save') localStorage.setItem('key:' + url, e.data.key);
+  } catch (err) {}
+});
+let url = '', apps = [];
+try {
+  url = localStorage.getItem('url') || '';
+  apps = JSON.parse(localStorage.getItem('apps')) || [];
+} catch (e) {}
+function store(){
+  try {
+    localStorage.setItem('apps', JSON.stringify(apps));
+    localStorage.setItem('url', url);
+  } catch (e) {}
+}
+function draw(){
+  $('list').replaceChildren(...apps.map(a => new Option(a.name, a.url)));
+  if (apps.some(a => a.url === url)) $('list').value = url;
+  $('saved').hidden = !apps.length;
+}
+// keep the URL saved by the earlier single-app version
+if (valid(url) && !apps.some(a => a.url === url)) apps.push({name:'MyFinance', url});
+draw(); store();
+if (valid(url)) open_(url); else $('setup').hidden = false;
+$('openSaved').onclick = () => { open_($('list').value); store(); };
+$('remove').onclick = () => {
+  const gone = $('list').value;
+  if (!confirm('Remove this app and its saved passcode?')) return;
+  apps = apps.filter(a => a.url !== gone);
+  try { localStorage.removeItem('key:' + gone); } catch (e) {}
+  if (url === gone) url = '';
+  draw(); store();
+};
+$('go').onclick = () => {
+  const u = $('url').value.trim(), name = $('name').value.trim();
+  if (!name || !valid(u)) return alert('Enter a name and an /exec web app URL.');
+  apps = apps.filter(a => a.url !== u).concat({name, url: u});
+  $('name').value = $('url').value = '';
+  open_(u); draw(); store();
+};
+$('swap').onclick = () => {
+  draw(); $('app').src = 'about:blank';
+  $('app').hidden = $('swap').hidden = true; $('setup').hidden = false;
+};
+</script></body></html>
